@@ -46,3 +46,12 @@
 - **Owns:** Pure-Ferro Agent Client Protocol JSON-RPC 2.0 NDJSON framing (`10 MiB` cap), `WireReceipt` provenance, `AcpTransport` providers (`ScriptedAcpTransport`, allowlisted `StdioProcessAcpTransport`, `CliJsonFallbackTransport`), TCK, and `ferro-acp` CLI.
 - **Excludes:** Zero harness discovery logic (consume `Helms-AI/ferro-harness-detection`) and zero shell injection (strict executable allowlist, fail-closed permission denial).
 - **Verification:** `ferro check --json .`, `ferro test .`, GitFlow `main`/`develop` SemVer lockstep, and `node .rules/sync.mjs --check`.
+
+## Modular Rules Index
+
+For harnesses without native path or topic rule loading (such as Codex), read the relevant file in `.rules/` before working on matching paths or topics:
+
+| Rule | Trigger | Scope / Topic |
+| :--- | :--- | :--- |
+| `.rules/hub/ferro-hub/workflows/cross-repo-handoff.md` | Topic match | Structured template and checklist for handing off upstream or sibling repo work to a dedicated target-repo agent session. |
+| `.rules/hub/ferro-hub/workflows/gitflow-release.md` | Topic match | Step-by-step GitFlow and SemVer release checklist for cutting vX.Y.Z releases across Ferro repositories. |
