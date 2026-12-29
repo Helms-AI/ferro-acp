@@ -1,0 +1,143 @@
+// Ferro ACP — Strict TDD Suite (@ferro/acp-transport@1).
+namespace acp.tests;
+
+priv fn acp_test_ferro_bin() -> str {
+    let b: str = std.sys.Env.var("FERRO_BIN")
+    if b.len() > 0u64 { return b }
+    if std.sys.Fs.exists("/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro") {
+        return "/Users/ryan/GitHub/helms-ai/ferro/ferro/target/release/ferro"
+    }
+    if std.sys.Fs.exists("/tmp/ferro") { return "/tmp/ferro" }
+    "ferro"
+}
+
+test "acp_01_scripted_tck_wire_roundtrip_and_receipt_provenance" {
+    assert ferro_acp_version() == "0.1.0"
+    assert ACP_TRANSPORT_CONTRACT_ID == "@ferro/acp-transport@1"
+    assert ACP_PROTOCOL_VERSION == 1u32
+    assert ACP_MAX_FRAME_BYTES == 10485760u64
+
+    let tr: ScriptedAcpTransport = ScriptedAcpTransport.default_demo()
+    let rep: AcpTckReport = run_acp_transport_tck(mut tr)
+    assert rep.contract_id == ACP_TRANSPORT_CONTRACT_ID
+    assert rep.ok && rep.failed == 0u64 && rep.passed == 5u64
+
+    // Direct turn inspection: WireReceipt exact ID/method/envelope + streamed chunks
+    let tr2: ScriptedAcpTransport = ScriptedAcpTransport.default_demo()
+    let sess: AcpSessionRef = match tr2.open_session("opencode", "/tmp") {
+        .Ok(s) => s,
+        .Err(_) => AcpSessionRef { harness_id: "", session_id: "" },
+    }
+    assert sess.harness_id == "opencode" && sess.session_id.len() > 0u64
+
+    let turn: AcpTurnResult = match tr2.send_prompt(sess, "op-turn-42", "Summarize build status") {
+        .Ok(t) => t,
+        .Err(_) => AcpTurnResult {
+            receipt: WireReceipt { operation_id: "", rpc_id_json: "", method: "", status: DeliveryStatus.Unknown, raw_frame: "" },
+            observations: Vec.new(),
+            combined_text: "",
+        },
+    }
+    assert turn.receipt.operation_id == "op-turn-42"
+    assert turn.receipt.method == "session/prompt"
+    assert turn.receipt.rpc_id_json == "3"
+    assert match turn.receipt.status { .Delivered => true, _ => false }
+    assert turn.receipt.raw_frame.contains("\"jsonrpc\":\"2.0\"")
+    assert turn.observations.len() >= 2u64
+    assert turn.combined_text.contains("Ferro")
+    tr2.close_session(sess)
+}
+
+test "acp_02_jsonrpc_encoders_validated_via_node_json_parse" {
+    let f_init: str = acp_encode_initialize(1u64, "ferro-acp", "0.1.0")
+    let f_new: str = acp_encode_session_new(2u64, "/Users/ryan/work")
+    let f_pr: str = acp_encode_session_prompt(3u64, "sess-1", "Render \"status\"\nline2")
+    let f_can: str = acp_encode_session_cancel("sess-1")
+    let f_deny: str = acp_encode_permission_deny("9")
+
+    let blob: str = ""
+    blob.push(f_init); blob.push("\n")
+    blob.push(f_new); blob.push("\n")
+    blob.push(f_pr); blob.push("\n")
+    blob.push(f_can); blob.push("\n")
+    blob.push(f_deny); blob.push("\n")
+
+    let tmp_f: str = "/tmp/facp_02_frames.jsonl"
+    assert std.sys.Fs.write_str(tmp_f, blob)
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const xs=fs.readFileSync('${tmp_f}','utf8').trim().split('\\n').map(l=>JSON.parse(l)); if(xs.length!==5) process.exit(1); if(!(xs[0].jsonrpc==='2.0' && xs[0].id===1 && xs[0].method==='initialize' && xs[0].params.protocolVersion===1)) process.exit(2); if(!(xs[1].method==='session/new' && xs[1].params.cwd==='/Users/ryan/work' && Array.isArray(xs[1].params.mcpServers))) process.exit(3); if(!(xs[2].method==='session/prompt' && xs[2].params.sessionId==='sess-1' && xs[2].params.prompt[0].type==='text')) process.exit(4); if(!(xs[3].method==='session/cancel' && xs[3].params.sessionId==='sess-1')) process.exit(5); if(!(xs[4].id===9 && xs[4].result.outcome.outcome==='cancelled')) process.exit(6);\"")
+    let _ = std.sys.Fs.remove(tmp_f)
+    assert vrc == 0i32
+}
+
+test "acp_03_fail_closed_framing_permission_reject_and_binary_allowlist" {
+    // 1. Malformed JSON rejected fail-closed
+    assert match acp_parse_frame("not json") { .Err(_) => true, .Ok(_) => false }
+    assert match acp_parse_frame("{}") { .Err(_) => true, .Ok(_) => false }
+    assert !acp_validate_frame_len(ACP_MAX_FRAME_BYTES + 1u64)
+    assert acp_validate_frame_len(1024u64)
+
+    // 2. Permission request in scripted wire stream rejected fail-closed!
+    let perm_tr: ScriptedAcpTransport = ScriptedAcpTransport.with_permission_request()
+    let psess: AcpSessionRef = match perm_tr.open_session("opencode", "/tmp") {
+        .Ok(s) => s,
+        .Err(_) => AcpSessionRef { harness_id: "", session_id: "" },
+    }
+    let pres: Result<AcpTurnResult, str> = perm_tr.send_prompt(psess, "op-perm", "run dangerous tool")
+    assert match pres { .Err(e) => e.contains("permission"), .Ok(_) => false }
+
+    // 3. StdioProcessAcpTransport strict allowlist rejects arbitrary/injected binaries
+    assert acp_is_allowlisted_bin("opencode")
+    assert acp_is_allowlisted_bin("claude-agent-acp")
+    assert acp_is_allowlisted_bin("codex-acp")
+    assert !acp_is_allowlisted_bin("/bin/sh")
+    assert !acp_is_allowlisted_bin("opencode;rm -rf /")
+    assert !acp_is_allowlisted_bin("curl")
+
+    let bad_stdio: StdioProcessAcpTransport = StdioProcessAcpTransport.new("/bin/sh", "-c", 2u32)
+    assert match bad_stdio.open_session("evil", "/tmp") { .Err(_) => true, .Ok(_) => false }
+}
+
+test "acp_04_cli_json_fallback_normalization_and_allowlist" {
+    // 1. Claude `--output-format json` normalization into AcpTurnResult + WireReceipt
+    let claude_raw: str = "{\"type\":\"result\",\"subtype\":\"success\",\"session_id\":\"cl-99\",\"result\":\"Build is green: 26/26 tests passed.\"}"
+    let t_cl: AcpTurnResult = match acp_normalize_cli_json_output("claude", "op-cl-1", claude_raw) {
+        .Ok(t) => t,
+        .Err(_) => AcpTurnResult {
+            receipt: WireReceipt { operation_id: "", rpc_id_json: "", method: "", status: DeliveryStatus.Unknown, raw_frame: "" },
+            observations: Vec.new(),
+            combined_text: "",
+        },
+    }
+    assert t_cl.receipt.operation_id == "op-cl-1"
+    assert match t_cl.receipt.status { .Delivered => true, _ => false }
+    assert t_cl.combined_text == "Build is green: 26/26 tests passed."
+
+    // 2. Codex `--json` NDJSON normalization
+    let codex_raw: str = "{\"type\":\"thread.started\",\"thread_id\":\"th-1\"}\n{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"Codex audit clean.\"}}\n"
+    let t_cx: AcpTurnResult = match acp_normalize_cli_json_output("codex", "op-cx-1", codex_raw) {
+        .Ok(t) => t,
+        .Err(_) => AcpTurnResult {
+            receipt: WireReceipt { operation_id: "", rpc_id_json: "", method: "", status: DeliveryStatus.Unknown, raw_frame: "" },
+            observations: Vec.new(),
+            combined_text: "",
+        },
+    }
+    assert t_cx.combined_text == "Codex audit clean."
+
+    // 3. CliJsonFallbackTransport rejects non-allowlisted binary
+    let bad_cli: CliJsonFallbackTransport = CliJsonFallbackTransport.new("python3", 2u32)
+    assert match bad_cli.open_session("python3", "/tmp") { .Err(_) => true, .Ok(_) => false }
+}
+
+test "acp_05_cli_binary_build_and_json_output" {
+    let fbin: str = acp_test_ferro_bin()
+    let cli_bin: str = "/tmp/facp_cli_bin"
+    let out_j: str = "/tmp/facp_cli_out.json"
+    let brc: i32 = std.sys.Process.exec_sh("'${fbin}' build src -o '${cli_bin}' >/dev/null 2>&1")
+    assert brc == 0i32
+    assert std.sys.Process.exec_sh("'${cli_bin}' prompt --harness opencode --text 'Check build health' --mode scripted --json > '${out_j}'") == 0i32
+    let vrc: i32 = std.sys.Process.exec_sh("node -e \"const fs=require('fs'); const j=JSON.parse(fs.readFileSync('${out_j}','utf8')); if(!(j.schema_version===1 && j.contract_id==='@ferro/acp-transport@1' && j.receipt.status==='delivered' && j.combined_text.includes('Ferro') && Array.isArray(j.observations) && j.observations.length>=2)) process.exit(1);\"")
+    let _ = std.sys.Fs.remove(cli_bin)
+    let _ = std.sys.Fs.remove(out_j)
+    assert vrc == 0i32
+}

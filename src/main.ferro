@@ -1,0 +1,104 @@
+// Ferro ACP — Native CLI (`ferro-acp prompt --harness <id> --text "..." [--json]`).
+namespace acp;
+
+priv fn acp_cli_arg(i: u64) -> str { std.sys.Env.raw_arg(i) }
+
+priv fn acp_emit_turn(res: Result<AcpTurnResult, str>, json_mode: bool) -> u8 {
+    match res {
+        .Ok(turn) => {
+            if json_mode {
+                std.sys.Stdio.write_out(acp_turn_to_json(turn))
+            } else {
+                std.sys.Stdio.write_out("${turn.combined_text}\n")
+            }
+            0u8
+        },
+        .Err(e) => {
+            if json_mode {
+                let eo: str = "{\"schema_version\":1,\"ok\":false,\"error\":\""
+                acp_push_json_esc(mut eo, e)
+                eo.push("\"}\n")
+                std.sys.Stdio.write_out(eo)
+            } else {
+                std.sys.Stdio.write_err("ferro-acp: ${e}\n")
+            }
+            1u8
+        },
+    }
+}
+
+pub fn main() -> u8 {
+    let harness_id: str = "opencode"
+    let text: str = ""
+    let mode: str = "stdio"
+    let cwd: str = "."
+    let json_mode: bool = false
+
+    let argc: u64 = std.sys.Env.raw_argc()
+    let i: u64 = 1u64
+    while i < argc {
+        let a: str = acp_cli_arg(i)
+        if a == "--version" || a == "-V" {
+            let ver: str = ferro_acp_version()
+            let cid: str = ACP_TRANSPORT_CONTRACT_ID
+            std.sys.Stdio.write_out("ferro-acp ${ver} (${cid})\n")
+            return 0u8
+        } else if a == "--help" || a == "-h" {
+            std.sys.Stdio.write_out("Usage: ferro-acp prompt --harness <id> --text <prompt> [--mode scripted|stdio|cli-json] [--cwd <dir>] [--json] [--version]\n")
+            return 0u8
+        } else if a == "--harness" && i + 1u64 < argc {
+            harness_id = acp_cli_arg(i + 1u64)
+            i = i + 2u64
+        } else if a == "--text" && i + 1u64 < argc {
+            text = acp_cli_arg(i + 1u64)
+            i = i + 2u64
+        } else if a == "--mode" && i + 1u64 < argc {
+            mode = acp_cli_arg(i + 1u64)
+            i = i + 2u64
+        } else if a == "--cwd" && i + 1u64 < argc {
+            cwd = acp_cli_arg(i + 1u64)
+            i = i + 2u64
+        } else if a == "--json" {
+            json_mode = true
+            i = i + 1u64
+        } else {
+            i = i + 1u64
+        }
+    }
+
+    if text.trim().len() == 0u64 {
+        return acp_emit_turn(Result<AcpTurnResult, str>.Err("missing --text <prompt>"), json_mode)
+    }
+
+    if mode == "scripted" {
+        let tr: ScriptedAcpTransport = ScriptedAcpTransport.default_demo()
+        let sess: AcpSessionRef = match tr.open_session(harness_id, cwd) {
+            .Ok(s) => s,
+            .Err(e) => { return acp_emit_turn(Result<AcpTurnResult, str>.Err(e), json_mode) },
+        }
+        let res: Result<AcpTurnResult, str> = tr.send_prompt(sess, "cli-op-1", text)
+        tr.close_session(sess)
+        return acp_emit_turn(res, json_mode)
+    }
+
+    if mode == "cli-json" {
+        let tr: CliJsonFallbackTransport = CliJsonFallbackTransport.new(harness_id, 20u32)
+        let sess: AcpSessionRef = match tr.open_session(harness_id, cwd) {
+            .Ok(s) => s,
+            .Err(e) => { return acp_emit_turn(Result<AcpTurnResult, str>.Err(e), json_mode) },
+        }
+        let res: Result<AcpTurnResult, str> = tr.send_prompt(sess, "cli-op-1", text)
+        tr.close_session(sess)
+        return acp_emit_turn(res, json_mode)
+    }
+
+    let sub_arg: str = if harness_id == "opencode" { "acp" } else { "" }
+    let tr: StdioProcessAcpTransport = StdioProcessAcpTransport.new(harness_id, sub_arg, 20u32)
+    let sess: AcpSessionRef = match tr.open_session(harness_id, cwd) {
+        .Ok(s) => s,
+        .Err(e) => { return acp_emit_turn(Result<AcpTurnResult, str>.Err(e), json_mode) },
+    }
+    let res: Result<AcpTurnResult, str> = tr.send_prompt(sess, "cli-op-1", text)
+    tr.close_session(sess)
+    acp_emit_turn(res, json_mode)
+}

@@ -1,0 +1,135 @@
+// Ferro ACP — Canonical @ferro/acp-transport@1 Protocol Data Model & JSON Serializer.
+// Zero vtables, concrete structs/enums, WireReceipt provenance & 10 MiB frame cap.
+namespace acp;
+
+pub fn ferro_acp_version() -> str { "0.1.0" }
+pub const ACP_TRANSPORT_CONTRACT_ID: str = ("@ferro/acp-transport@1")
+pub const ACP_PROTOCOL_VERSION: u32 = 1u32
+pub const ACP_MAX_FRAME_BYTES: u64 = 10485760u64
+
+pub enum DeliveryStatus {
+    Accepted,
+    Delivered,
+    Unknown,
+    Unsupported,
+}
+
+pub struct WireReceipt {
+    pub operation_id: str,
+    pub rpc_id_json: str,
+    pub method: str,
+    pub status: DeliveryStatus,
+    pub raw_frame: str,
+}
+
+pub struct AcpSessionRef {
+    pub harness_id: str,
+    pub session_id: str,
+}
+
+pub enum AcpUpdateKind {
+    AgentMessageChunk,
+    AgentThoughtChunk,
+    ToolCall,
+    PermissionRequest,
+    Unknown,
+}
+
+pub struct AcpObservation {
+    pub session_id: str,
+    pub seq: u64,
+    pub kind: AcpUpdateKind,
+    pub text: str,
+    pub raw_json: str,
+}
+
+pub struct AcpTurnResult {
+    pub receipt: WireReceipt,
+    pub observations: Vec<AcpObservation>,
+    pub combined_text: str,
+}
+
+// ---- String & Strict RFC 8259 JSON Utilities ----
+
+pub fn acp_str_slice(s: str, lo: u64, hi: u64) -> str {
+    let n: u64 = s.len()
+    let end: u64 = if hi > n { n } else { hi }
+    if lo >= end { return "" }
+    let out: str = ""
+    let i: u64 = lo
+    while i < end {
+        out.push_byte(s.byte(i))
+        i = i + 1u64
+    }
+    out
+}
+
+pub fn acp_push_json_esc(mut out: str, s: str) {
+    let i: u64 = 0u64
+    let n: u64 = s.len()
+    while i < n {
+        let b: u8 = s.byte(i)
+        if b == 34u8 { out.push("\\\"") }
+        else if b == 92u8 { out.push("\\\\") }
+        else if b == 10u8 { out.push("\\n") }
+        else if b == 13u8 { out.push("\\r") }
+        else if b == 9u8 { out.push("\\t") }
+        else if b < 32u8 { out.push(" ") }
+        else { out.push_byte(b) }
+        i = i + 1u64
+    }
+}
+
+pub fn delivery_status_to_str(st: DeliveryStatus) -> str {
+    match st {
+        .Accepted => "accepted",
+        .Delivered => "delivered",
+        .Unknown => "unknown",
+        .Unsupported => "unsupported",
+    }
+}
+
+pub fn update_kind_to_str(k: AcpUpdateKind) -> str {
+    match k {
+        .AgentMessageChunk => "agent_message_chunk",
+        .AgentThoughtChunk => "agent_thought_chunk",
+        .ToolCall => "tool_call",
+        .PermissionRequest => "permission_request",
+        .Unknown => "unknown",
+    }
+}
+
+pub fn acp_turn_to_json(turn: AcpTurnResult) -> str {
+    let out: str = "{\"schema_version\":1,\"contract_id\":\""
+    out.push(ACP_TRANSPORT_CONTRACT_ID)
+    out.push("\",\"receipt\":{\"operation_id\":\"")
+    acp_push_json_esc(mut out, turn.receipt.operation_id)
+    out.push("\",\"rpc_id_json\":\"")
+    acp_push_json_esc(mut out, turn.receipt.rpc_id_json)
+    out.push("\",\"method\":\"")
+    acp_push_json_esc(mut out, turn.receipt.method)
+    out.push("\",\"status\":\"")
+    out.push(delivery_status_to_str(turn.receipt.status))
+    out.push("\",\"raw_frame\":\"")
+    acp_push_json_esc(mut out, turn.receipt.raw_frame)
+    out.push("\"},\"combined_text\":\"")
+    acp_push_json_esc(mut out, turn.combined_text)
+    out.push("\",\"observations\":[")
+    let i: u64 = 0u64
+    while i < turn.observations.len() {
+        if i > 0u64 { out.push(",") }
+        let obs: AcpObservation = turn.observations[i]
+        out.push("{\"session_id\":\"")
+        acp_push_json_esc(mut out, obs.session_id)
+        out.push("\",\"seq\":")
+        out.push_u64(obs.seq)
+        out.push(",\"kind\":\"")
+        out.push(update_kind_to_str(obs.kind))
+        out.push("\",\"text\":\"")
+        acp_push_json_esc(mut out, obs.text)
+        out.push("\"}")
+        i = i + 1u64
+    }
+    out.push("]}\n")
+    out
+}

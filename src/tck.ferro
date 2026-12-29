@@ -1,0 +1,72 @@
+// Ferro ACP — Executable @ferro/acp-transport@1 TCK.
+namespace acp;
+
+pub struct AcpTckCheck {
+    pub name: str,
+    pub passed: bool,
+    pub detail: str,
+}
+
+pub struct AcpTckReport {
+    pub contract_id: str,
+    pub transport_id: str,
+    pub ok: bool,
+    pub passed: u64,
+    pub failed: u64,
+    pub checks: Vec<AcpTckCheck>,
+}
+
+priv fn acp_push_tck(mut rep: AcpTckReport, name: str, ok: bool, detail: str) {
+    if ok { rep.passed = rep.passed + 1u64 } else { rep.failed = rep.failed + 1u64; rep.ok = false }
+    rep.checks.push(AcpTckCheck { name: name, passed: ok, detail: detail })
+}
+
+pub fn run_acp_transport_tck<T: AcpTransport>(mut tr: T) -> AcpTckReport {
+    let tid: str = tr.transport_id()
+    let rep: AcpTckReport = AcpTckReport {
+        contract_id: ACP_TRANSPORT_CONTRACT_ID,
+        transport_id: tid,
+        ok: true,
+        passed: 0u64,
+        failed: 0u64,
+        checks: Vec.new(),
+    }
+
+    // 1. Non-empty transport_id
+    acp_push_tck(mut rep, "transport_id_non_empty", tid.len() > 0u64, tid)
+
+    // 2. open_session returns valid session_id
+    let sess: AcpSessionRef = AcpSessionRef { harness_id: "", session_id: "" }
+    let open_ok: bool = false
+    match tr.open_session("opencode", "/tmp") {
+        .Ok(s) => { sess = s; open_ok = s.session_id.len() > 0u64 },
+        .Err(_) => {},
+    }
+    acp_push_tck(mut rep, "open_session_ok", open_ok, "initialize + session/new")
+
+    // 3. Rejects empty prompt fail-closed
+    let empty_rej: bool = match tr.send_prompt(sess, "op-empty", "") {
+        .Err(_) => true,
+        .Ok(_) => false,
+    }
+    acp_push_tck(mut rep, "rejects_empty_prompt", empty_rej, "empty prompt rejected")
+
+    // 4. send_prompt returns Delivered WireReceipt + non-empty combined_text
+    let turn_ok: bool = false
+    let rcpt_ok: bool = false
+    match tr.send_prompt(sess, "op-tck-1", "Return status") {
+        .Ok(t) => {
+            turn_ok = t.combined_text.len() > 0u64 && t.observations.len() > 0u64
+            rcpt_ok = t.receipt.operation_id == "op-tck-1"
+                && t.receipt.rpc_id_json.len() > 0u64
+                && t.receipt.raw_frame.len() > 0u64
+                && match t.receipt.status { .Delivered => true, _ => false }
+        },
+        .Err(_) => {},
+    }
+    acp_push_tck(mut rep, "prompt_observations_non_empty", turn_ok, "session/update chunks")
+    acp_push_tck(mut rep, "wire_receipt_provenance", rcpt_ok, "WireReceipt id + raw_frame")
+
+    tr.close_session(sess)
+    rep
+}

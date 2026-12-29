@@ -1,0 +1,211 @@
+// Ferro ACP — JSON-RPC 2.0 NDJSON Framing, Encoders & Fail-Closed Parser (10 MiB Cap).
+namespace acp;
+
+pub struct AcpFrame {
+    pub rpc_id_json: str,
+    pub method: str,
+    pub is_response: bool,
+    pub is_error: bool,
+    pub session_id: str,
+    pub update_kind: AcpUpdateKind,
+    pub text: str,
+    pub raw_json: str,
+}
+
+pub fn acp_validate_frame_len(nbytes: u64) -> bool {
+    nbytes > 0u64 && nbytes <= ACP_MAX_FRAME_BYTES
+}
+
+// ---- JSON-RPC 2.0 NDJSON Request & Notification Encoders ----
+
+pub fn acp_encode_initialize(rpc_id: u64, client_name: str, client_version: str) -> str {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push_u64(rpc_id)
+    out.push(",\"method\":\"initialize\",\"params\":{\"protocolVersion\":")
+    out.push_u64(ACP_PROTOCOL_VERSION.to_u64())
+    out.push(",\"clientInfo\":{\"name\":\"")
+    acp_push_json_esc(mut out, client_name)
+    out.push("\",\"version\":\"")
+    acp_push_json_esc(mut out, client_version)
+    out.push("\"},\"clientCapabilities\":{}}}")
+    out
+}
+
+pub fn acp_encode_session_new(rpc_id: u64, cwd: str) -> str {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push_u64(rpc_id)
+    out.push(",\"method\":\"session/new\",\"params\":{\"cwd\":\"")
+    acp_push_json_esc(mut out, cwd)
+    out.push("\",\"mcpServers\":[]}}")
+    out
+}
+
+pub fn acp_encode_session_prompt(rpc_id: u64, session_id: str, prompt: str) -> str {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push_u64(rpc_id)
+    out.push(",\"method\":\"session/prompt\",\"params\":{\"sessionId\":\"")
+    acp_push_json_esc(mut out, session_id)
+    out.push("\",\"prompt\":[{\"type\":\"text\",\"text\":\"")
+    acp_push_json_esc(mut out, prompt)
+    out.push("\"}]}}")
+    out
+}
+
+pub fn acp_encode_session_cancel(session_id: str) -> str {
+    let out: str = "{\"jsonrpc\":\"2.0\",\"method\":\"session/cancel\",\"params\":{\"sessionId\":\""
+    acp_push_json_esc(mut out, session_id)
+    out.push("\"}}")
+    out
+}
+
+pub fn acp_encode_permission_deny(rpc_id_json: str) -> str {
+    let id_tok: str = if rpc_id_json.trim().len() > 0u64 { rpc_id_json.trim() } else { "null" }
+    let out: str = "{\"jsonrpc\":\"2.0\",\"id\":"
+    out.push(id_tok)
+    out.push(",\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}}")
+    out
+}
+
+// ---- Minimal Zero-Dependency JSON Field Parsers ----
+
+priv fn acp_skip_ws(s: str, pos: u64, end: u64) -> u64 {
+    let i: u64 = pos
+    while i < end {
+        let b: u8 = s.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { i = i + 1u64 } else { break }
+    }
+    i
+}
+
+priv fn acp_decode_str_at(s: str, qpos: u64, end: u64) -> str {
+    if qpos >= end || s.byte(qpos) != 34u8 { return "" }
+    let out: str = ""
+    let i: u64 = qpos + 1u64
+    while i < end {
+        let b: u8 = s.byte(i)
+        if b == 34u8 { return out }
+        if b == 92u8 && i + 1u64 < end {
+            let nx: u8 = s.byte(i + 1u64)
+            if nx == 110u8 { out.push_byte(10u8) }
+            else if nx == 114u8 { out.push_byte(13u8) }
+            else if nx == 116u8 { out.push_byte(9u8) }
+            else { out.push_byte(nx) }
+            i = i + 2u64
+        } else {
+            out.push_byte(b)
+            i = i + 1u64
+        }
+    }
+    out
+}
+
+priv fn acp_find_sub_from(s: str, needle: str, from: u64, end: u64) -> i64 {
+    let nl: u64 = needle.len()
+    if nl == 0u64 || from + nl > end { return -1i64 }
+    let lim: u64 = end - nl + 1u64
+    let i: u64 = from
+    while i < lim {
+        let ok: bool = true
+        let j: u64 = 0u64
+        while j < nl {
+            if s.byte(i + j) != needle.byte(j) { ok = false; break }
+            j = j + 1u64
+        }
+        if ok { return i.to_i64() }
+        i = i + 1u64
+    }
+    -1i64
+}
+
+pub fn acp_json_str_field(s: str, key: str) -> str {
+    let ndl: str = "\""
+    ndl.push(key)
+    ndl.push("\":")
+    let n: u64 = s.len()
+    let p: i64 = acp_find_sub_from(s, ndl, 0u64, n)
+    if p < 0i64 { return "" }
+    let u: u64 = acp_skip_ws(s, p.to_u64() + ndl.len(), n)
+    if u < n && s.byte(u) == 34u8 { return acp_decode_str_at(s, u, n) }
+    ""
+}
+
+pub fn acp_json_raw_scalar_field(s: str, key: str) -> str {
+    let ndl: str = "\""
+    ndl.push(key)
+    ndl.push("\":")
+    let n: u64 = s.len()
+    let p: i64 = acp_find_sub_from(s, ndl, 0u64, n)
+    if p < 0i64 { return "" }
+    let u: u64 = acp_skip_ws(s, p.to_u64() + ndl.len(), n)
+    if u >= n { return "" }
+    if s.byte(u) == 34u8 {
+        let inner: str = acp_decode_str_at(s, u, n)
+        let out: str = "\""
+        acp_push_json_esc(mut out, inner)
+        out.push("\"")
+        return out
+    }
+    let e: u64 = u
+    while e < n {
+        let b: u8 = s.byte(e)
+        if b == 44u8 || b == 125u8 || b == 93u8 || b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 { break }
+        e = e + 1u64
+    }
+    acp_str_slice(s, u, e)
+}
+
+priv fn acp_classify_update(method: str, su: str) -> AcpUpdateKind {
+    if method == "session/request_permission" { return AcpUpdateKind.PermissionRequest }
+    if su == "agent_message_chunk" { return AcpUpdateKind.AgentMessageChunk }
+    if su == "agent_thought_chunk" { return AcpUpdateKind.AgentThoughtChunk }
+    if su == "tool_call" || su == "tool_call_update" { return AcpUpdateKind.ToolCall }
+    AcpUpdateKind.Unknown
+}
+
+pub fn acp_parse_frame(raw_line: str) -> Result<AcpFrame, str> {
+    let trimmed: str = raw_line.trim()
+    let n: u64 = trimmed.len()
+    if !acp_validate_frame_len(n) {
+        return Result<AcpFrame, str>.Err("acp: empty or oversized frame (>10 MiB)")
+    }
+    if n < 2u64 || trimmed.byte(0u64) != 123u8 || trimmed.byte(n - 1u64) != 125u8 {
+        return Result<AcpFrame, str>.Err("acp: frame must be a JSON object")
+    }
+    if acp_json_str_field(trimmed, "jsonrpc") != "2.0" {
+        return Result<AcpFrame, str>.Err("acp: missing or invalid jsonrpc 2.0 header")
+    }
+
+    let id_tok: str = acp_json_raw_scalar_field(trimmed, "id")
+    let method: str = acp_json_str_field(trimmed, "method")
+    let has_result: bool = acp_find_sub_from(trimmed, "\"result\":", 0u64, n) >= 0i64
+    let has_error: bool = acp_find_sub_from(trimmed, "\"error\":", 0u64, n) >= 0i64
+    let is_resp: bool = id_tok.len() > 0u64 && (has_result || has_error)
+    let sid: str = acp_json_str_field(trimmed, "sessionId")
+    let su: str = acp_json_str_field(trimmed, "sessionUpdate")
+    let txt: str = acp_json_str_field(trimmed, "text")
+
+    Result<AcpFrame, str>.Ok(AcpFrame {
+        rpc_id_json: id_tok,
+        method: method,
+        is_response: is_resp,
+        is_error: has_error,
+        session_id: sid,
+        update_kind: acp_classify_update(method, su),
+        text: txt,
+        raw_json: trimmed,
+    })
+}
+
+pub fn acp_extract_update_text(raw_line: str) -> str {
+    match acp_parse_frame(raw_line) {
+        .Ok(f) => f.text,
+        .Err(_) => "",
+    }
+}
+
+pub fn acp_is_permission_request(raw_line: str) -> bool {
+    match acp_parse_frame(raw_line) {
+        .Ok(f) => match f.update_kind { .PermissionRequest => true, _ => false },
+        .Err(_) => false,
+    }
+}

@@ -1,0 +1,397 @@
+// Ferro ACP — Zero-Vtable AcpTransport Trait & 3 Swappable Providers.
+// Providers: ScriptedAcpTransport, StdioProcessAcpTransport (allowlisted), CliJsonFallbackTransport.
+namespace acp;
+
+pub trait AcpTransport {
+    fn transport_id(self) -> str
+    fn open_session(mut self, harness_id: str, cwd: str) -> Result<AcpSessionRef, str>
+    fn send_prompt(mut self, sess: AcpSessionRef, op_id: str, prompt: str) -> Result<AcpTurnResult, str>
+    fn close_session(mut self, sess: AcpSessionRef)
+}
+
+// ---- Strict Security Allowlist & Safe Argument Guards ----
+
+pub fn acp_is_safe_arg(s: str) -> bool {
+    let n: u64 = s.len()
+    if n == 0u64 { return false }
+    let i: u64 = 0u64
+    while i < n {
+        let b: u8 = s.byte(i)
+        let ok: bool = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8)
+            || b == 45u8 || b == 46u8 || b == 47u8 || b == 95u8 || b == 61u8
+        if !ok { return false }
+        i = i + 1u64
+    }
+    true
+}
+
+priv fn acp_basename(path: str) -> str {
+    let i: u64 = path.len()
+    while i > 0u64 {
+        i = i - 1u64
+        if path.byte(i) == 47u8 {
+            return acp_str_slice(path, i + 1u64, path.len())
+        }
+    }
+    path
+}
+
+pub fn acp_is_allowlisted_bin(bin_path: str) -> bool {
+    if !acp_is_safe_arg(bin_path) { return false }
+    let base: str = acp_basename(bin_path)
+    base == "opencode" || base == "claude-agent-acp" || base == "codex-acp"
+}
+
+pub fn acp_is_allowlisted_cli_bin(bin_path: str) -> bool {
+    if !acp_is_safe_arg(bin_path) { return false }
+    let base: str = acp_basename(bin_path)
+    base == "claude" || base == "codex" || base == "gemini" || base == "goose"
+}
+
+// ---- Shared NDJSON Wire-Stream Evaluator (Used by Scripted & Stdio Transports) ----
+
+priv fn acp_eval_wire_lines(
+    lines: Vec<str>,
+    sess: AcpSessionRef,
+    op_id: str,
+    expect_rpc_id: str,
+) -> Result<AcpTurnResult, str> {
+    let obs: Vec<AcpObservation> = Vec.new()
+    let combined: str = ""
+    let receipt_raw: str = ""
+    let delivered: bool = false
+    let seq: u64 = 0u64
+
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln: str = lines[i].trim()
+        if ln.len() > 0u64 {
+            let fr: AcpFrame = match acp_parse_frame(ln) {
+                .Ok(f) => f,
+                .Err(e) => { return Result<AcpTurnResult, str>.Err(e) },
+            }
+            if match fr.update_kind { .PermissionRequest => true, _ => false } {
+                return Result<AcpTurnResult, str>.Err("acp: permission request rejected fail-closed")
+            }
+            if fr.is_response {
+                if fr.is_error {
+                    return Result<AcpTurnResult, str>.Err("acp: JSON-RPC error response")
+                }
+                if fr.rpc_id_json == expect_rpc_id {
+                    delivered = true
+                    receipt_raw = fr.raw_json
+                }
+            } else if fr.method == "session/update" {
+                seq = seq + 1u64
+                if match fr.update_kind { .AgentMessageChunk => true, _ => false } {
+                    combined.push(fr.text)
+                }
+                obs.push(AcpObservation {
+                    session_id: if fr.session_id.len() > 0u64 { fr.session_id } else { sess.session_id },
+                    seq: seq,
+                    kind: fr.update_kind,
+                    text: fr.text,
+                    raw_json: fr.raw_json,
+                })
+            }
+        }
+        i = i + 1u64
+    }
+
+    if !delivered {
+        return Result<AcpTurnResult, str>.Err("acp: missing session/prompt JSON-RPC reply")
+    }
+
+    Result<AcpTurnResult, str>.Ok(AcpTurnResult {
+        receipt: WireReceipt {
+            operation_id: op_id,
+            rpc_id_json: expect_rpc_id,
+            method: "session/prompt",
+            status: DeliveryStatus.Delivered,
+            raw_frame: receipt_raw,
+        },
+        observations: obs,
+        combined_text: combined,
+    })
+}
+
+// ---- 1. ScriptedAcpTransport (Deterministic In-Memory JSON-RPC 2.0 Wire Replay) ----
+
+pub struct ScriptedAcpTransport {
+    pub wire_lines: Vec<str>,
+    pub next_id: u64,
+    pub sent_frames: Vec<str>,
+}
+
+pub fn ScriptedAcpTransport.default_demo() -> ScriptedAcpTransport {
+    let lines: Vec<str> = Vec.new()
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1,\"agentInfo\":{\"name\":\"opencode-acp\",\"version\":\"1.0.0\"}}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"sess-scripted-01\"}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"sess-scripted-01\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"Ferro ACP ready: \"}}}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"sess-scripted-01\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"all checks green.\"}}}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}")
+    ScriptedAcpTransport { wire_lines: lines, next_id: 1u64, sent_frames: Vec.new() }
+}
+
+pub fn ScriptedAcpTransport.with_permission_request() -> ScriptedAcpTransport {
+    let lines: Vec<str> = Vec.new()
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":1}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"sessionId\":\"sess-perm-01\"}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":99,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"sess-perm-01\",\"toolCall\":{\"title\":\"rm -rf\"}}}")
+    lines.push("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"stopReason\":\"end_turn\"}}")
+    ScriptedAcpTransport { wire_lines: lines, next_id: 1u64, sent_frames: Vec.new() }
+}
+
+impl AcpTransport for ScriptedAcpTransport {
+    fn transport_id(self) -> str { "scripted-acp" }
+
+    fn open_session(mut self, harness_id: str, cwd: str) -> Result<AcpSessionRef, str> {
+        if harness_id.trim().len() == 0u64 {
+            return Result<AcpSessionRef, str>.Err("acp: empty harness_id")
+        }
+        let init_id: u64 = self.next_id
+        self.next_id = self.next_id + 1u64
+        self.sent_frames.push(acp_encode_initialize(init_id, "ferro-acp", ferro_acp_version()))
+
+        let new_id: u64 = self.next_id
+        self.next_id = self.next_id + 1u64
+        self.sent_frames.push(acp_encode_session_new(new_id, cwd))
+
+        let sid: str = "sess-scripted-01"
+        let i: u64 = 0u64
+        while i < self.wire_lines.len() {
+            let found: str = acp_json_str_field(self.wire_lines[i], "sessionId")
+            if found.len() > 0u64 { sid = found; break }
+            i = i + 1u64
+        }
+        Result<AcpSessionRef, str>.Ok(AcpSessionRef { harness_id: harness_id, session_id: sid })
+    }
+
+    fn send_prompt(mut self, sess: AcpSessionRef, op_id: str, prompt: str) -> Result<AcpTurnResult, str> {
+        if prompt.trim().len() == 0u64 {
+            return Result<AcpTurnResult, str>.Err("acp: empty prompt rejected")
+        }
+        let pid: u64 = self.next_id
+        self.next_id = self.next_id + 1u64
+        self.sent_frames.push(acp_encode_session_prompt(pid, sess.session_id, prompt))
+
+        let id_s: str = ""
+        id_s.push_u64(pid)
+        acp_eval_wire_lines(self.wire_lines, sess, op_id, id_s)
+    }
+
+    fn close_session(mut self, sess: AcpSessionRef) {
+        self.sent_frames.push(acp_encode_session_cancel(sess.session_id))
+    }
+}
+
+// ---- 2. StdioProcessAcpTransport (Real Local ACP Servers over NDJSON Pipes) ----
+
+pub struct StdioProcessAcpTransport {
+    pub bin_path: str,
+    pub sub_arg: str,
+    pub timeout_sec: u32,
+    pub cwd: str,
+}
+
+pub fn StdioProcessAcpTransport.opencode() -> StdioProcessAcpTransport {
+    StdioProcessAcpTransport { bin_path: "opencode", sub_arg: "acp", timeout_sec: 20u32, cwd: "." }
+}
+
+pub fn StdioProcessAcpTransport.new(bin_path: str, sub_arg: str, timeout_sec: u32) -> StdioProcessAcpTransport {
+    StdioProcessAcpTransport { bin_path: bin_path, sub_arg: sub_arg, timeout_sec: timeout_sec, cwd: "." }
+}
+
+impl AcpTransport for StdioProcessAcpTransport {
+    fn transport_id(self) -> str { "stdio-process-acp" }
+
+    fn open_session(mut self, harness_id: str, cwd: str) -> Result<AcpSessionRef, str> {
+        if !acp_is_allowlisted_bin(self.bin_path) {
+            return Result<AcpSessionRef, str>.Err("acp: executable rejected by strict allowlist")
+        }
+        if self.sub_arg.len() > 0u64 && !acp_is_safe_arg(self.sub_arg) {
+            return Result<AcpSessionRef, str>.Err("acp: unsafe subcommand argument rejected")
+        }
+        self.cwd = if cwd.trim().len() > 0u64 { cwd } else { "." }
+        let sid: str = "stdio-"
+        sid.push_u64(std.sync.next_unique_id())
+        Result<AcpSessionRef, str>.Ok(AcpSessionRef { harness_id: harness_id, session_id: sid })
+    }
+
+    fn send_prompt(mut self, sess: AcpSessionRef, op_id: str, prompt: str) -> Result<AcpTurnResult, str> {
+        if !acp_is_allowlisted_bin(self.bin_path) {
+            return Result<AcpTurnResult, str>.Err("acp: executable rejected by strict allowlist")
+        }
+        if prompt.trim().len() == 0u64 {
+            return Result<AcpTurnResult, str>.Err("acp: empty prompt rejected")
+        }
+
+        let uid: u64 = std.sync.next_unique_id()
+        let in_p: str = "/tmp/facp_in_"
+        in_p.push_u64(uid); in_p.push(".jsonl")
+        let out_p: str = "/tmp/facp_out_"
+        out_p.push_u64(uid); out_p.push(".jsonl")
+
+        let reqs: str = ""
+        reqs.push(acp_encode_initialize(1u64, "ferro-acp", ferro_acp_version())); reqs.push("\n")
+        reqs.push(acp_encode_session_new(2u64, self.cwd)); reqs.push("\n")
+        reqs.push(acp_encode_session_prompt(3u64, sess.session_id, prompt)); reqs.push("\n")
+        if !std.sys.Fs.write_str(in_p, reqs) {
+            return Result<AcpTurnResult, str>.Err("acp: failed writing NDJSON pipe input")
+        }
+
+        let cmd: str = "'"
+        cmd.push(self.bin_path)
+        cmd.push("'")
+        if self.sub_arg.len() > 0u64 {
+            cmd.push(" '")
+            cmd.push(self.sub_arg)
+            cmd.push("'")
+        }
+        cmd.push(" < '")
+        cmd.push(in_p)
+        cmd.push("' > '")
+        cmd.push(out_p)
+        cmd.push("' 2>/dev/null")
+
+        let rc: i32 = std.sys.Process.exec_sh(cmd)
+        let raw: str = if std.sys.Fs.exists(out_p) { std.sys.Fs.read_str(out_p) } else { "" }
+        let _ = std.sys.Fs.remove(in_p)
+        let _ = std.sys.Fs.remove(out_p)
+
+        if rc != 0i32 && raw.trim().len() == 0u64 {
+            return Result<AcpTurnResult, str>.Err("acp: stdio ACP server failed or unavailable")
+        }
+        acp_eval_wire_lines(raw.split("\n"), sess, op_id, "3")
+    }
+
+    fn close_session(mut self, sess: AcpSessionRef) {
+        let _ = sess
+    }
+}
+
+// ---- 3. CliJsonFallbackTransport (Adapter for `claude -p --output-format json` / `codex exec --json`) ----
+
+pub fn acp_normalize_cli_json_output(harness_id: str, op_id: str, raw: str) -> Result<AcpTurnResult, str> {
+    let trimmed: str = raw.trim()
+    if trimmed.len() == 0u64 {
+        return Result<AcpTurnResult, str>.Err("acp-cli: empty CLI JSON output")
+    }
+    let lines: Vec<str> = trimmed.split("\n")
+    let obs: Vec<AcpObservation> = Vec.new()
+    let combined: str = ""
+    let last_frame: str = ""
+    let sid: str = "cli-fallback"
+    let seq: u64 = 0u64
+
+    let i: u64 = 0u64
+    while i < lines.len() {
+        let ln: str = lines[i].trim()
+        if ln.len() >= 2u64 && ln.byte(0u64) == 123u8 {
+            last_frame = ln
+            let s1: str = acp_json_str_field(ln, "session_id")
+            if s1.len() > 0u64 { sid = s1 }
+            let s2: str = acp_json_str_field(ln, "thread_id")
+            if s2.len() > 0u64 { sid = s2 }
+
+            let piece: str = acp_json_str_field(ln, "result")
+            if piece.len() == 0u64 { piece = acp_json_str_field(ln, "text") }
+            if piece.len() == 0u64 { piece = acp_json_str_field(ln, "response") }
+            if piece.len() > 0u64 {
+                seq = seq + 1u64
+                combined.push(piece)
+                obs.push(AcpObservation {
+                    session_id: sid,
+                    seq: seq,
+                    kind: AcpUpdateKind.AgentMessageChunk,
+                    text: piece,
+                    raw_json: ln,
+                })
+            }
+        }
+        i = i + 1u64
+    }
+
+    if combined.len() == 0u64 {
+        return Result<AcpTurnResult, str>.Err("acp-cli: no message text extracted from CLI JSON")
+    }
+    let meth: str = "cli/"
+    meth.push(harness_id)
+    Result<AcpTurnResult, str>.Ok(AcpTurnResult {
+        receipt: WireReceipt {
+            operation_id: op_id,
+            rpc_id_json: "1",
+            method: meth,
+            status: DeliveryStatus.Delivered,
+            raw_frame: last_frame,
+        },
+        observations: obs,
+        combined_text: combined,
+    })
+}
+
+pub struct CliJsonFallbackTransport {
+    pub bin_path: str,
+    pub timeout_sec: u32,
+}
+
+pub fn CliJsonFallbackTransport.new(bin_path: str, timeout_sec: u32) -> CliJsonFallbackTransport {
+    CliJsonFallbackTransport { bin_path: bin_path, timeout_sec: timeout_sec }
+}
+
+impl AcpTransport for CliJsonFallbackTransport {
+    fn transport_id(self) -> str { "cli-json-fallback" }
+
+    fn open_session(mut self, harness_id: str, cwd: str) -> Result<AcpSessionRef, str> {
+        let _ = cwd
+        if !acp_is_allowlisted_cli_bin(self.bin_path) {
+            return Result<AcpSessionRef, str>.Err("acp-cli: binary rejected by strict allowlist")
+        }
+        let sid: str = "cli-"
+        sid.push_u64(std.sync.next_unique_id())
+        Result<AcpSessionRef, str>.Ok(AcpSessionRef { harness_id: harness_id, session_id: sid })
+    }
+
+    fn send_prompt(mut self, sess: AcpSessionRef, op_id: str, prompt: str) -> Result<AcpTurnResult, str> {
+        if !acp_is_allowlisted_cli_bin(self.bin_path) {
+            return Result<AcpTurnResult, str>.Err("acp-cli: binary rejected by strict allowlist")
+        }
+        if prompt.trim().len() == 0u64 {
+            return Result<AcpTurnResult, str>.Err("acp-cli: empty prompt rejected")
+        }
+        let uid: u64 = std.sync.next_unique_id()
+        let p_in: str = "/tmp/facp_cli_in_"
+        p_in.push_u64(uid); p_in.push(".txt")
+        let p_out: str = "/tmp/facp_cli_out_"
+        p_out.push_u64(uid); p_out.push(".json")
+        if !std.sys.Fs.write_str(p_in, prompt) {
+            return Result<AcpTurnResult, str>.Err("acp-cli: failed writing prompt file")
+        }
+
+        let base: str = acp_basename(self.bin_path)
+        let cmd: str = "'"
+        cmd.push(self.bin_path)
+        if base == "codex" {
+            cmd.push("' exec --json - < '")
+        } else {
+            cmd.push("' -p --output-format json < '")
+        }
+        cmd.push(p_in)
+        cmd.push("' > '")
+        cmd.push(p_out)
+        cmd.push("' 2>/dev/null")
+
+        let rc: i32 = std.sys.Process.exec_sh(cmd)
+        let raw: str = if std.sys.Fs.exists(p_out) { std.sys.Fs.read_str(p_out) } else { "" }
+        let _ = std.sys.Fs.remove(p_in)
+        let _ = std.sys.Fs.remove(p_out)
+        if rc != 0i32 && raw.trim().len() == 0u64 {
+            return Result<AcpTurnResult, str>.Err("acp-cli: CLI invocation failed or unavailable")
+        }
+        acp_normalize_cli_json_output(sess.harness_id, op_id, raw)
+    }
+
+    fn close_session(mut self, sess: AcpSessionRef) {
+        let _ = sess
+    }
+}
