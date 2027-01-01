@@ -1,0 +1,6 @@
+Package {
+    name: "acp"
+    version: "0.1.0"
+    caps: [.Env, .Fs, .Process, .Stdio]
+    deps: []
+}
