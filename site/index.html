@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Ferro ACP: ask Claude Code or Codex from a Ferro app</title>
+    <meta name="application-name" content="Ferro ACP" />
+    <meta name="description" content="Ferro ACP sends a prompt to Claude Code or Codex, and gives your Ferro app the same kind of answer from both: the text, and a receipt." />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/favicon-32.png" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="bar">
+      <a class="name" href="#main"><svg viewBox="0 0 64 64" width="26" height="26" aria-hidden="true"><path fill="currentColor" d="M6 6H42V20H20V44H42V58H6Z"/><path fill="var(--color-accent)" d="M26 26H62L57 38H26Z"/></svg><span>Ferro ACP</span></a>
+      <nav aria-label="Page"><a href="#same">The answer</a><a href="#refuses">Safety</a><a href="docs/install/">Docs</a></nav>
+    </header>
+    <main id="main">
+      <section class="hero" aria-labelledby="title">
+        <div class="words">
+          <div><h1 id="title">Two agents. One kind of answer.</h1>
+          <p>Ferro ACP asks Codex or Claude Code, and gives your Ferro app the text and a receipt.</p></div>
+          <a class="button" href="#install">Install</a>
+        </div>
+        <form class="wire">
+          <picture class="codex"><source media="(max-width: 900px)" srcset="/images/tall-codex.avif" width="1024" height="1536" /><img src="/images/line-codex.avif" width="1664" height="936" alt="A worker with the Ferro ACP logo as its head joins two cables into one. Codex and Claude sit at the far end, each with a small terminal." /></picture>
+          <picture class="claude"><source media="(max-width: 900px)" srcset="/images/tall-claude.avif" width="1024" height="1536" /><img src="/images/line-claude.avif" width="1664" height="936" alt="" /></picture>
+          <fieldset><legend class="hidden">Who answers</legend>
+            <label class="to-codex"><input type="radio" name="agent" value="codex" checked /><span>Codex</span></label>
+            <label class="to-claude"><input type="radio" name="agent" value="claude" /><span>Claude</span></label>
+          </fieldset>
+          <div class="screen" role="status">
+              <div class="codex"><code class="ask">ferro-acp prompt --harness codex</code><strong>steel is ready</strong><dl><div><dt>status</dt><dd>delivered</dd></div><div><dt>method</dt><dd>cli/codex</dd></div></dl></div>
+              <div class="claude"><code class="ask">ferro-acp prompt --harness claude</code><strong>steel is ready</strong><dl><div><dt>status</dt><dd>delivered</dd></div><div><dt>method</dt><dd>cli/claude</dd></div></dl></div>
+          </div>
+        </form>
+      </section>
+
+      <section class="same" id="same" data-theme="light" aria-labelledby="same-title">
+        <div class="head"><h2 id="same-title">They answer differently. You don’t have to care.</h2><p>Both were asked to reply with three words. This is what each one printed, shortened.</p></div>
+        <div class="raw">
+          <figure><figcaption>Codex prints a line for each step</figcaption><pre tabindex="0"><code>{"type":"thread.started","thread_id":"01a2…"}
+{"type":"turn.started"}
+{"type":"item.completed","item":{"type":
+  "agent_message","text":<mark>"steel is ready"</mark>}}
+{"type":"turn.completed","usage":{
+  "input_tokens":20955,"output_tokens":7}}</code></pre></figure>
+          <figure><figcaption>Claude Code prints one object at the end</figcaption><pre tabindex="0"><code>{"duration_api_ms":794,
+ "stop_reason":"end_turn",
+ "session_id":"e625…",
+ "usage":{"input_tokens":2,
+  "output_tokens":7},
+ "result":<mark>"steel is ready"</mark>}</code></pre></figure>
+        </div>
+        <table>
+          <caption>What your app gets from Ferro ACP</caption>
+          <thead><tr><th scope="col">Field</th><th scope="col">From Codex</th><th scope="col">From Claude Code</th></tr></thead>
+          <tbody>
+            <tr><th scope="row"><code>combined_text</code></th><td>steel is ready</td><td>steel is ready</td></tr>
+            <tr><th scope="row"><code>receipt.status</code></th><td>delivered</td><td>delivered</td></tr>
+            <tr><th scope="row"><code>receipt.method</code></th><td>cli/codex</td><td>cli/claude</td></tr>
+          </tbody>
+        </table>
+        <p class="alone"><a href="docs/answer/">Read the answer, field by field</a></p>
+      </section>
+
+      <section class="refuses" id="refuses" aria-labelledby="refuses-title">
+        <img src="/images/stop.avif" width="1664" height="936" alt="The Ferro ACP worker holds up one glove to say stop. The cable in its other glove is unplugged." loading="lazy" />
+        <div class="words">
+          <h2 id="refuses-title">When in doubt, it stops</h2>
+          <ul>
+            <li>It runs seven programs by name, and refuses all others.</li>
+            <li>It never gives a server permission for you.</li>
+            <li>If a server breaks off in the middle, you get an error, not half an answer.</li>
+          </ul>
+          <p class="alone"><a href="docs/safety/">What it refuses, and what it doesn’t check</a></p>
+        </div>
+      </section>
+
+      <section class="ways" aria-labelledby="ways-title">
+        <div class="head"><h2 id="ways-title">Three ways to send</h2><p>Your code stays the same. Only the transport changes.</p></div>
+        <div class="three">
+          <div><h3><code>scripted</code></h3><p>Replays a fixed reply from memory. Test your app with no agent, no account and no network.</p></div>
+          <div><h3><code>cli-json</code></h3><p>Runs Claude Code or Codex once, with your own account. Use this one for real answers.</p></div>
+          <div><h3><code>stdio</code></h3><p>Talks to a server for the Agent Client Protocol. In 0.1.0, servers that check the session refuse it. <a href="docs/transports/#stdio">Why</a></p></div>
+        </div>
+      </section>
+
+      <section class="code-side" aria-labelledby="app-title">
+        <div class="words">
+          <h2 id="app-title">Write it once</h2>
+          <p>This function takes any transport. Hand it the scripted one in a test, and Claude Code in your app.</p>
+          <p class="alone"><a href="docs/in-your-app/">The whole program</a></p>
+          <p class="alone"><a href="docs/own-transport/">Write your own transport</a></p>
+        </div>
+        <pre tabindex="0" aria-label="A Ferro function that asks any agent"><code>fn ask&lt;T: acp.AcpTransport&gt;(
+    mut agent: T, name: str, prompt: str
+) -&gt; Result&lt;str, str&gt; {
+    let session: acp.AcpSessionRef =
+        match agent.open_session(name, ".") {
+            .Ok(s) =&gt; s,
+            .Err(reason) =&gt; {
+                return Result&lt;str, str&gt;.Err(reason)
+            },
+        }
+    match agent.send_prompt(session, "q-1", prompt) {
+        .Ok(turn) =&gt;
+            Result&lt;str, str&gt;.Ok(turn.combined_text),
+        .Err(reason) =&gt;
+            Result&lt;str, str&gt;.Err(reason),
+    }
+}</code></pre>
+      </section>
+
+      <section id="install" class="end" aria-labelledby="install-title">
+        <img src="/images/end.avif" width="1024" height="1536" alt="The Ferro ACP worker holds out the end of a cable. Its plug glows red." loading="lazy" />
+        <div class="words">
+        <h2 id="install-title">Get your first reply</h2>
+        <p>For a Mac with Apple silicon. It installs one 68 KB program, then shows a test reply. <a href="docs/install/#build-it-yourself">Build it yourself</a></p>
+        <div class="code line"><pre tabindex="0"><code>mkdir -p ~/.local/bin &amp;&amp; curl -fsSL https://raw.githubusercontent.com/Helms-AI/ferro-marketplace/v0.141.0/plugins/ferro-acp/runtime/ferro-acp-macos-arm64 -o ~/.local/bin/ferro-acp &amp;&amp; chmod +x ~/.local/bin/ferro-acp &amp;&amp; ~/.local/bin/ferro-acp prompt --mode scripted --text hello</code></pre><button type="button" data-copy>Copy</button></div>
+        <nav class="next" aria-label="Documentation">
+          <a href="docs/first-prompt/"><strong>Your first prompt</strong>From a test reply to a real one.</a>
+          <a href="docs/messages/"><strong>The messages</strong>What goes down the cable.</a>
+          <a href="docs/errors/"><strong>Error messages</strong>What each one means.</a>
+          <a href="docs/limits/"><strong>Known limits</strong>What 0.1.0 doesn’t do yet.</a>
+        </nav>
+        </div>
+      </section>
+    </main>
+    <footer><p>Ferro ACP is made by Helms AI. Other names and logos belong to their owners.</p><p><a href="https://github.com/Helms-AI/ferro-acp">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
+  </body>
+</html>
