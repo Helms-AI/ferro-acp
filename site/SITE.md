@@ -8,7 +8,7 @@
 - `src/copy.ts`: a `[data-copy]` button copies the code beside it.
 
 - `public/favicon.svg`: the product's mark, from the brand area in Ferro Designer (`ferro-acp-light`, `ferro-acp-dark`).
-- `public/images/printer.avif`, `printer-tall.avif`: the tape is blank in both. `src/site.css` lays real text on it, at 42.95% of the height in the wide picture and across the middle 39.7% of the width in the upright one. A new picture needs new numbers.
+- `public/images/line*.avif`: one switch room with each agent connected, in a wide and an upright shape. The pictures of a shape line up, so replace them together. `src/site.css` lays the real messages on the blank screen, in percent of the picture.
 - `src/tape.ts`: feeds the tape out of the printer. The messages themselves are in `index.html`.
 - The messages and agent output are from version 0.1.0, run for real and shortened.
 
