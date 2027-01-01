@@ -2,6 +2,8 @@
 
 Every transport gives you the text, a receipt, and the pieces it arrived in.
 
+![The home page: Claude is chosen, its cable glows, and the screen shows the text “steel is ready”, the status “delivered” and the method “cli/claude”.](../../shots/line.avif)
+
 ```sh
 ferro-acp prompt --mode scripted --text "hello" --json
 ```

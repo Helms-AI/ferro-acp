@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en" data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -19,32 +19,26 @@
     </header>
     <main id="main">
       <section class="hero" aria-labelledby="title">
-        <div class="stage">
-          <picture><source media="(max-width: 900px)" srcset="/images/printer-tall.avif" width="882" height="1568" /><img src="/images/printer.avif" width="1664" height="936" alt="A small steel tape printer with a red-hot printing head. A long white paper tape runs out of it." fetchpriority="high" /></picture>
-          <div class="words">
-            <h1 id="title">Two agents. <br />One kind of answer.</h1>
-            <p>Ferro ACP sends a prompt to Claude Code or Codex, and gives your Ferro app the text and a receipt.</p>
-          </div>
-          <div class="under">
-            <div class="acts"><a class="button" href="#install">Install</a><button type="button" class="quiet" data-print>Print it again</button></div>
-            <p class="what">This is the built-in test reply, shortened. <a href="docs/messages/">Read every line in full</a></p>
-          </div>
-          <div class="tape" role="region" aria-label="The messages on the tape" tabindex="0">
-            <ol>
-              <li><span>App says hello</span><code>initialize</code></li>
-              <li data-agent><span>Agent is ready</span><code>"protocolVersion": 1</code></li>
-              <li><span>App opens a session</span><code>session/new</code></li>
-              <li data-agent><span>Agent names it</span><code>"sess-scripted-01"</code></li>
-              <li><span>App asks</span><code>"Is the steel ready?"</code></li>
-              <li data-agent><span>Agent starts to reply</span><code>"Ferro ACP ready: "</code></li>
-              <li data-agent><span>Agent goes on</span><code>"all checks green."</code></li>
-              <li data-agent><span>Agent is done</span><code>"end_turn"</code></li>
-            </ol>
-          </div>
+        <div class="words">
+          <div><h1 id="title">Two agents. One kind of answer.</h1>
+          <p>Ferro ACP asks Codex or Claude Code, and gives your Ferro app the text and a receipt.</p></div>
+          <a class="button" href="#install">Install</a>
         </div>
+        <form class="wire">
+          <picture class="codex"><source media="(max-width: 900px)" srcset="/images/tall-codex.avif" width="1024" height="1536" /><img src="/images/line-codex.avif" width="1664" height="936" alt="A worker with the Ferro ACP logo as its head joins two cables into one. Codex and Claude sit at the far end, each with a small terminal." /></picture>
+          <picture class="claude"><source media="(max-width: 900px)" srcset="/images/tall-claude.avif" width="1024" height="1536" /><img src="/images/line-claude.avif" width="1664" height="936" alt="" /></picture>
+          <fieldset><legend class="hidden">Who answers</legend>
+            <label class="to-codex"><input type="radio" name="agent" value="codex" checked /><span>Codex</span></label>
+            <label class="to-claude"><input type="radio" name="agent" value="claude" /><span>Claude</span></label>
+          </fieldset>
+          <div class="screen" role="status">
+              <div class="codex"><code class="ask">ferro-acp prompt --harness codex</code><strong>steel is ready</strong><dl><div><dt>status</dt><dd>delivered</dd></div><div><dt>method</dt><dd>cli/codex</dd></div></dl></div>
+              <div class="claude"><code class="ask">ferro-acp prompt --harness claude</code><strong>steel is ready</strong><dl><div><dt>status</dt><dd>delivered</dd></div><div><dt>method</dt><dd>cli/claude</dd></div></dl></div>
+          </div>
+        </form>
       </section>
 
-      <section class="same" id="same" aria-labelledby="same-title">
+      <section class="same" id="same" data-theme="light" aria-labelledby="same-title">
         <div class="head"><h2 id="same-title">They answer differently. You don’t have to care.</h2><p>Both were asked to reply with three words. This is what each one printed, shortened.</p></div>
         <div class="raw">
           <figure><figcaption>Codex prints a line for each step</figcaption><pre tabindex="0"><code>{"type":"thread.started","thread_id":"01a2…"}
@@ -73,7 +67,7 @@
       </section>
 
       <section class="refuses" id="refuses" aria-labelledby="refuses-title">
-        <img src="/images/pile.avif" width="1664" height="936" alt="A blank paper tape lies in loose curls beside a steel block. Its torn end is singed red." loading="lazy" />
+        <img src="/images/stop.avif" width="1664" height="936" alt="The Ferro ACP worker holds up one glove to say stop. The cable in its other glove is unplugged." loading="lazy" />
         <div class="words">
           <h2 id="refuses-title">When in doubt, it stops</h2>
           <ul>
@@ -121,17 +115,20 @@
       </section>
 
       <section id="install" class="end" aria-labelledby="install-title">
-        <h2 id="install-title">Print your first reply</h2>
-        <p>For a Mac with Apple silicon. It installs one 68 KB program, then prints the test reply. <a href="docs/install/#build-it-yourself">Build it yourself</a></p>
+        <img src="/images/end.avif" width="1024" height="1536" alt="The Ferro ACP worker holds out the end of a cable. Its plug glows red." loading="lazy" />
+        <div class="words">
+        <h2 id="install-title">Get your first reply</h2>
+        <p>For a Mac with Apple silicon. It installs one 68 KB program, then shows a test reply. <a href="docs/install/#build-it-yourself">Build it yourself</a></p>
         <div class="code line"><pre tabindex="0"><code>mkdir -p ~/.local/bin &amp;&amp; curl -fsSL https://raw.githubusercontent.com/Helms-AI/ferro-marketplace/v0.141.0/plugins/ferro-acp/runtime/ferro-acp-macos-arm64 -o ~/.local/bin/ferro-acp &amp;&amp; chmod +x ~/.local/bin/ferro-acp &amp;&amp; ~/.local/bin/ferro-acp prompt --mode scripted --text hello</code></pre><button type="button" data-copy>Copy</button></div>
         <nav class="next" aria-label="Documentation">
           <a href="docs/first-prompt/"><strong>Your first prompt</strong>From a test reply to a real one.</a>
-          <a href="docs/messages/"><strong>The messages</strong>Every line on the tape.</a>
+          <a href="docs/messages/"><strong>The messages</strong>What goes down the cable.</a>
           <a href="docs/errors/"><strong>Error messages</strong>What each one means.</a>
           <a href="docs/limits/"><strong>Known limits</strong>What 0.1.0 doesn’t do yet.</a>
         </nav>
+        </div>
       </section>
     </main>
-    <footer><p>Ferro ACP is made by Helms AI.</p><p><a href="https://github.com/Helms-AI/ferro-acp">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
+    <footer><p>Ferro ACP is made by Helms AI. Other names and logos belong to their owners.</p><p><a href="https://github.com/Helms-AI/ferro-acp">Source</a><a href="docs/limits/">Known limits</a><a href="https://ferro.helms.ai">More from Ferro</a></p></footer>
   </body>
 </html>

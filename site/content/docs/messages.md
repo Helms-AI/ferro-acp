@@ -1,10 +1,8 @@
-# The messages on the tape
+# The messages
 
 What your app and an agent say to each other, line by line.
 
 The Agent Client Protocol sends JSON, one message to a line. Ferro ACP writes the lines marked “App”. The agent writes the others. These are all the lines of the scripted reply.
-
-![The end of the tape on the home page: the agent starts to reply, goes on, and is done.](../../shots/tape.avif)
 
 ## 1. Say hello
 
