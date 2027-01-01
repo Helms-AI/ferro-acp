@@ -52,6 +52,10 @@ The reply comes in pieces. They have no `id`, because they answer nothing yet:
 {"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-scripted-01","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"Ferro ACP ready: "}}}}
 ```
 
+```json
+{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"sess-scripted-01","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"all checks green."}}}}
+```
+
 Then the agent answers message 3, and the turn is over:
 
 ```json
