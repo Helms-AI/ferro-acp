@@ -1,0 +1,6 @@
+[
+  { "title": "Start", "pages": ["install", "first-prompt", "commands"] },
+  { "title": "Understand it", "pages": ["transports", "answer", "messages", "errors"] },
+  { "title": "Build with it", "pages": ["in-your-app", "own-transport"] },
+  { "title": "Trust it", "pages": ["safety", "limits"] }
+]
