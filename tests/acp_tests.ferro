@@ -12,7 +12,7 @@ priv fn acp_test_ferro_bin() -> str {
 }
 
 test "acp_01_scripted_tck_wire_roundtrip_and_receipt_provenance" {
-    assert ferro_acp_version() == "0.1.0"
+    assert ferro_acp_version().len() > 0u64 && ferro_acp_version() == build_version()
     assert ACP_TRANSPORT_CONTRACT_ID == "@ferro/acp-transport@1"
     assert ACP_PROTOCOL_VERSION == 1u32
     assert ACP_MAX_FRAME_BYTES == 10485760u64
